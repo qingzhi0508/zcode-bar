@@ -16,10 +16,10 @@
   const RING_R = 6;
   const RING_C = 2 * Math.PI * RING_R;
 
-  // 应用入口是 #root(html / body / #root 均为 100% 高度)。底栏显示期间把 #root 缩短 24px,
-  // 底栏放在让出来的位置上,不遮挡输入框;隐藏时整张样式表停用,布局恢复原样。
+  // 底栏只放在右侧内容区(#content,左侧功能栏是它的兄弟节点 #sidebar)的底部:
+  // 显示期间给 #content 的底部内边距加上 24px,里面的会话卡片随之变矮,底栏占用让出来的位置;
+  // 隐藏时恢复原来的内边距。底栏背景透明,透出窗口本身的底色;左边界跟随内容区,由脚本设置。
   const CSS = `
-#root { height: calc(100% - ${HEIGHT}px) !important; }
 #${BAR_ID} {
   position: fixed; left: 0; right: 0; bottom: 0; height: ${HEIGHT}px;
   z-index: 1;
@@ -28,7 +28,7 @@
   font-family: inherit; font-size: 12px; line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--color-foreground-subtle, #8a8a8a);
-  background: var(--color-background, transparent);
+  background: transparent;
   user-select: none;
 }
 #${BAR_ID}[hidden] { display: none; }
@@ -44,7 +44,9 @@
 @media (prefers-reduced-motion: reduce) { #${BAR_ID}.zsb-running .zsb-tps svg { animation: none; } }
 `;
 
-  // 样式表:优先用脚本构造的样式表(不依赖页面是否允许内联样式),不支持时退回 <style> 元素
+  // 样式表:优先用脚本构造的样式表(不依赖页面是否允许内联样式),不支持时退回 <style> 元素。
+  // 重新注入时页面里可能还留着上一版脚本的样式表,先把它停用。
+  if (window.__zcodeBarSheet) window.__zcodeBarSheet.disabled = true;
   let sheet = null;
   function ensureStyle() {
     if (sheet && !sheet.disabled) return sheet;
@@ -63,6 +65,7 @@
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     }
     sheet.disabled = false;
+    window.__zcodeBarSheet = sheet;
     return sheet;
   }
 
@@ -141,6 +144,50 @@
     return { sessionId, lifecycle, panes, isShell: !!document.getElementById("root") };
   }
 
+  // ---- 为底栏腾位置:只调整右侧内容区 #content,左侧功能栏 #sidebar 不动 ----
+  let observed = null;
+  let resizeObserver = null;
+
+  function contentArea() {
+    return document.getElementById("content");
+  }
+
+  function syncBarLeft() {
+    const bar = document.getElementById(BAR_ID);
+    const content = contentArea();
+    if (!bar || !content) return;
+    bar.style.left = Math.max(0, Math.round(content.getBoundingClientRect().left)) + "px";
+  }
+
+  function reserveSpace() {
+    const content = contentArea();
+    if (!content) return;
+    // 记下应用原本的底部内边距,只在原有基础上增加
+    if (content.dataset.zsbPaddingBottom === undefined) {
+      content.dataset.zsbPaddingBottom = getComputedStyle(content).paddingBottom || "0px";
+    }
+    const original = parseFloat(content.dataset.zsbPaddingBottom) || 0;
+    content.style.setProperty("padding-bottom", original + HEIGHT + "px", "important");
+    // 左侧功能栏折叠或拖动宽度时,内容区左边界会变,底栏要跟着移动
+    if (observed !== content) {
+      if (resizeObserver) resizeObserver.disconnect();
+      if (typeof ResizeObserver === "function") {
+        resizeObserver = resizeObserver || new ResizeObserver(syncBarLeft);
+        resizeObserver.observe(content);
+      }
+      observed = content;
+    }
+    syncBarLeft();
+  }
+
+  function releaseSpace() {
+    const content = contentArea();
+    if (content) {
+      content.style.removeProperty("padding-bottom");
+      delete content.dataset.zsbPaddingBottom;
+    }
+  }
+
   // d: stats.mjs 的 computeStats() 结果
   function render(d) {
     if (!d || !d.sessionId) {
@@ -151,6 +198,7 @@
     const bar = ensureBar();
     const p = bar.__parts;
     bar.hidden = false;
+    reserveSpace();
 
     const turnNo = d.turnIndex || 0;
     p.tps.text.textContent = (turnNo ? `第 ${turnNo} 轮 · ` : "") + `${d.steps || 0} 步 · ${fmtRate(d.tokPerSec)} tok/s`;
@@ -184,6 +232,7 @@
     const bar = document.getElementById(BAR_ID);
     if (bar) bar.hidden = true;
     if (sheet) sheet.disabled = true;
+    releaseSpace();
   }
 
   window.__zcodeBar = { version: 4, getState, render, hide };

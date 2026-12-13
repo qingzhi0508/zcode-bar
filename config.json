@@ -5,6 +5,6 @@
   "pageUrlIncludes": "/index.html",
   "defaultContextWindow": 200000,
   "runningStaleMinutes": 30,
-  "idleExitMinutes": 10,
+  "idleExitMinutes": 0,
   "zcodeExe": "%LOCALAPPDATA%\\Programs\\ZCode\\ZCode.exe"
 }

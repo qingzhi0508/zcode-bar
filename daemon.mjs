@@ -34,13 +34,29 @@ function loadConfig() {
     pageUrlIncludes: process.env.ZCODE_BAR_PAGE || cfg.pageUrlIncludes || "/index.html",
     defaultContextWindow: cfg.defaultContextWindow ?? 200000,
     runningStaleMinutes: cfg.runningStaleMinutes ?? 30,
-    idleExitMinutes: num("ZCODE_BAR_IDLE_EXIT_MIN", cfg.idleExitMinutes ?? 10),
+    idleExitMinutes: num("ZCODE_BAR_IDLE_EXIT_MIN", cfg.idleExitMinutes ?? 0),
   };
 }
 
 const cfg = loadConfig();
-const BAR_VERSION = 4;
-const barSource = fs.readFileSync(path.join(DIR, "bar-script.js"), "utf8");
+const BAR_FILE = path.join(DIR, "bar-script.js");
+let barSource = fs.readFileSync(BAR_FILE, "utf8");
+let barVersion = Math.floor(fs.statSync(BAR_FILE).mtimeMs);
+
+// bar-script.js 改动后按文件修改时间自动重新注入,不需要重启常驻程序
+function currentBar() {
+  try {
+    const mtime = Math.floor(fs.statSync(BAR_FILE).mtimeMs);
+    if (mtime !== barVersion) {
+      barSource = fs.readFileSync(BAR_FILE, "utf8");
+      barVersion = mtime;
+      log("bar-script.js 已更新,重新注入");
+    }
+  } catch {
+    // 文件暂时读不到时沿用上一次的内容
+  }
+  return barSource;
+}
 
 function log(...args) {
   const line = `${new Date().toISOString()} ${args.map((a) => (a instanceof Error ? a.stack || a.message : typeof a === "string" ? a : JSON.stringify(a))).join(" ")}`;
@@ -122,6 +138,7 @@ async function listTargets() {
 
 // ---- 主循环 ----
 const clients = new Map(); // 页面目标 id → Cdp
+const ignoredPages = new Set(); // 已记录过的不处理页面地址
 let db = null;
 let ctxWindows = loadContextWindows();
 let ctxWindowsAt = Date.now();
@@ -151,9 +168,9 @@ async function handlePage(target) {
     c.logged = true;
     log("已连接页面", target.url);
   }
-  // 页面里没有底栏脚本(首次或页面刷新后)时先注入,再读取当前显示的会话
+  // 页面里的底栏脚本不存在,或比磁盘上的文件旧(首次、页面刷新后、脚本改动后)时先注入,再读取当前显示的会话
   const state = await c.send("Runtime.evaluate", {
-    expression: `{ if (!window.__zcodeBar || window.__zcodeBar.version !== ${BAR_VERSION}) { ${barSource} } window.__zcodeBar.getState() }`,
+    expression: `{ const v = ${barVersion}; if (!window.__zcodeBar || window.__zcodeBar.version !== v) { ${currentBar()}\nwindow.__zcodeBar.version = v; } window.__zcodeBar.getState() }`,
     returnByValue: true,
   });
   if (state.exceptionDetails) throw new Error(state.exceptionDetails.exception?.description || state.exceptionDetails.text);
@@ -196,9 +213,17 @@ async function tick() {
       log("ZCode 已长时间不在运行,退出");
       process.exit(0);
     }
-    return;
+    return false;
   }
   const pages = targets.filter((t) => t.type === "page" && (!cfg.pageUrlIncludes || String(t.url).includes(cfg.pageUrlIncludes)));
+  // 其余页面(插件沙箱、内置浏览器等)不处理;地址只在首次出现时记一条日志,便于排查页面匹配问题
+  for (const t of targets) {
+    if (t.type !== "page" || pages.includes(t)) continue;
+    if (!ignoredPages.has(t.url)) {
+      ignoredPages.add(t.url);
+      log("忽略页面", t.url.slice(0, 160));
+    }
+  }
   for (const [id, c] of clients) {
     if (!pages.some((p) => p.id === id)) {
       c.close();
@@ -217,6 +242,7 @@ async function tick() {
       clients.delete(target.id);
     }
   }
+  return true;
 }
 
 function dropDb() {
@@ -240,13 +266,16 @@ lock.listen(cfg.lockPort, "127.0.0.1", () => {
   const loop = async () => {
     if (stopping) return;
     const started = Date.now();
+    let reachable = true;
     try {
-      await tick();
+      reachable = await tick();
     } catch (e) {
       log("tick 异常", e);
       dropDb();
     }
-    setTimeout(loop, Math.max(100, cfg.tickMs - (Date.now() - started)));
+    // 连不上调试端口(ZCode 没运行)时放慢轮询,减少空转
+    const interval = reachable ? cfg.tickMs : 5000;
+    setTimeout(loop, Math.max(100, interval - (Date.now() - started)));
   };
   loop();
 });
