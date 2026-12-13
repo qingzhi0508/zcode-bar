@@ -68,3 +68,7 @@ ZCode 没有界面扩展点,所以分两部分:
 
 2. 结束常驻程序:任务管理器里结束命令行含 `zcode-bar\daemon.mjs` 的 `node.exe`(或重启电脑)。
 3. 删除 `~/.zcode/zcode-bar` 目录。
+
+## 许可证
+
+本项目采用 [MIT 许可证](LICENSE)。
