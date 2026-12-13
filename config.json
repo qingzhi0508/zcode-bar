@@ -1,0 +1,10 @@
+{
+  "port": 9333,
+  "lockPort": 9334,
+  "tickMs": 1000,
+  "pageUrlIncludes": "/index.html",
+  "defaultContextWindow": 200000,
+  "runningStaleMinutes": 30,
+  "idleExitMinutes": 10,
+  "zcodeExe": "%LOCALAPPDATA%\\Programs\\ZCode\\ZCode.exe"
+}
