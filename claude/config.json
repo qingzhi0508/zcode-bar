@@ -1,0 +1,7 @@
+{
+  "lockPort": 9336,
+  "tickMs": 500,
+  "contextWindow": 200000,
+  "entrypoint": "claude-desktop",
+  "idleExitMinutes": 5
+}

@@ -1,2 +1,7 @@
-# 常驻程序的运行日志
+# 运行日志和运行时生成的文件
 daemon.log*
+stats.log*
+overlay.log*
+stats.json
+stats.json.tmp
+stats.pid

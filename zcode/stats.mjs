@@ -171,7 +171,7 @@ if (process.argv[1] && process.argv[1].endsWith("stats.mjs")) {
   const db = openDb();
   try {
     const sid = process.argv.slice(2).find((a) => !a.startsWith("--")) || latestSessionId(db);
-    const cfgPath = path.join(os.homedir(), ".zcode", "zcode-bar", "config.json");
+    const cfgPath = path.join(path.dirname(process.argv[1]), "config.json");
     const cfg = (() => {
       try {
         return JSON.parse(fs.readFileSync(cfgPath, "utf8"));
